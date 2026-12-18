@@ -1,0 +1,17 @@
+# Python environments and cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local course material: do not publish the textbook/exam handout or personal note
+*.pdf
+EsercizioFinale
+
+# OS/editor files
+.DS_Store
+Thumbs.db
