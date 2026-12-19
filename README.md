@@ -7,6 +7,14 @@
 
 Implementazione del problema 1 d’esame, “Influence of Fossil Fuels on Atmospheric CO₂ Content”, §8.13.3 di Simon Širca e Martin Horvat, *Computational Methods in Physics*, 3ª edizione.
 
+### Presentazione del tema 1
+
+[Quando raggiunge il picco la CO₂ in atmosfera?](presentazione/CO2-e-combustibili-fossili.pdf) (PDF) · [Apri in Canva con le note del relatore](https://www.canva.com/d/PPYZP4vBEj4dvzV)
+
+Le 15 slide illustrano in 10 minuti il modello atmosfera–oceano, il confronto degli integratori e la ricerca del massimo della CO₂ atmosferica.
+
+Dopo ogni modifica al codice del tema 1, controllare che le slide siano coerenti con il notebook. Se cambiano metodi, grafici o risultati, aggiornare la presentazione in Canva e sostituire il PDF nello stesso percorso.
+
 ## Fonti e ambito
 
 - La consegna `TEMI D’ESAME AA2627.pdf`, p. 1, identifica il tema 1 con il §8.13.3.

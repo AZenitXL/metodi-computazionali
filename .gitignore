@@ -10,6 +10,7 @@ __pycache__/
 
 # Local course material: do not publish the textbook/exam handout or personal note
 *.pdf
+!/presentazione/CO2-e-combustibili-fossili.pdf
 EsercizioFinale
 
 # OS/editor files
