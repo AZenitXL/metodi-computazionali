@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gas-serra-metodi-computazionali"
 version = "0.1.0"
-description = "Progetto di Metodi Computazionali: influenza dei combustibili fossili sulla CO2 atmosferica"
+description = "Progetto di Metodi Computazionali: CO2 atmosferica e fibre muscolari"
 requires-python = ">=3.10"
 dependencies = [
   "numpy",
   "scipy",
-  "matplotlib",
+  "matplotlib>=3.7",
   "jupyter",
 ]
 

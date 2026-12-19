@@ -1,4 +1,9 @@
-# Metodi Computazionali — CO₂ atmosferica
+# Metodi Computazionali — CO₂ atmosferica e fibre muscolari
+
+- [Tema 1 · CO₂ atmosferica](notebooks/01_problema1_co2.ipynb)
+- [Tema 2 · Eccitazione delle fibre muscolari](notebooks/02_problema2_fibre.ipynb)
+
+## Tema 1 — CO₂ atmosferica
 
 Implementazione del problema 1 d’esame, “Influence of Fossil Fuels on Atmospheric CO₂ Content”, §8.13.3 di Simon Širca e Martin Horvat, *Computational Methods in Physics*, 3ª edizione.
 
@@ -44,6 +49,38 @@ jupyter lab notebooks/01_problema1_co2.ipynb
 ```
 
 Eseguire le celle del notebook in ordine per rigenerare grafico e tabelle in `results/`. Le tolleranze, il riferimento Radau ad alta accuratezza e la griglia per la ricerca del massimo sono scelte di analisi del progetto, non requisiti numerici prescritti dal libro.
+
+## Tema 2 — Excitation of Muscle Fibers
+
+La consegna *TEMI D’ESAME AA2627*, p. 1, indica il §8.13.5 di Širca e Horvat, *Computational Methods in Physics*, 3ª ed., pp. 530–532. Il [notebook](notebooks/02_problema2_fibre.ipynb) sviluppa tutte e sei le righe della Tab. 8.1.
+
+**Due formule da distinguere.** A p. 531 si legge `τ_w = 1/(1+cosh(x))`, con `x = (V−V₃)/(2V₄)`. Nella variante `sech` si usa `τ_w = 1/cosh(x)`, come in [Ermentrout e Rinzel, Appendix A, eq. (37)](https://personal.math.ubc.ca/~keshet/Bardc7.pdf#page=19). Solo la seconda riproduce visivamente la Fig. 8.23 e il salto di risposta tra −14 e −13,9 mV. È un riscontro numerico. Entrambe le versioni sono implementate e confrontate a parità di parametri.
+
+Dopo l’installazione descritta sopra, dalla radice del progetto si possono eseguire l’analisi completa, i test e il notebook con i seguenti comandi.
+
+```bash
+python -m gas_serra.fibre
+python -m unittest -v test_fibre
+python -m jupyterlab notebooks/02_problema2_fibre.ipynb
+```
+
+Le celle, eseguite in ordine, rigenerano gli stessi risultati del primo comando. Per un ambiente senza interfaccia grafica è sufficiente il primo comando. L’analisi non modifica i risultati della CO₂.
+
+| File in `src/gas_serra/` | Contenuto |
+| --- | --- |
+| [morris_lecar.py](src/gas_serra/morris_lecar.py) | Equazioni, parametri, stimoli, nullcline, equilibrio e Jacobiano |
+| [fibre_solvers.py](src/gas_serra/fibre_solvers.py) | RK2, RK4, riferimento DOP853, ricerca degli estremi e integrazione a tratti |
+| [fibre.py](src/gas_serra/fibre.py) | Esperimenti, controlli e generazione delle tabelle |
+| [fibre_plots.py](src/gas_serra/fibre_plots.py) | Grafici costruiti dai risultati numerici |
+
+| Domanda | Grafici | Tabelle in `results/` |
+| --- | --- | --- |
+| Quattro stati iniziali e nullcline | [Fig. 8.23](results/figura_8_23.png) | [Estremi](results/fibre_estremi.csv) |
+| Apertura dei canali e accuratezza | [w(t) e convergenza](results/fibre_convergenza.png) | [Errori e costo](results/fibre_convergenza.csv) |
+| Minimi e massimi per 301 correnti | [Regimi e transitori](results/fibre_correnti.png) | [Scansione](results/fibre_correnti.csv) e [controlli](results/fibre_verifiche.csv) |
+| Due impulsi e casi di controllo | [Risposta](results/fibre_impulsi.png) | [Picchi](results/fibre_impulsi.csv) |
+
+Per la riga 5 la finestra principale è 400–800 ms. Le colonne con suffisso `_600` usano 600–800 ms e quelle con `_2800` usano 2800–3200 ms, un controllo aggiuntivo dei transitori. Le finestre, le tolleranze e le prove senza impulso o con un solo impulso sono scelte di analisi. Il file [test_fibre.py](test_fibre.py) verifica equazioni, Jacobiano, estremi, convergenza e stimoli.
 
 ## Materiale del corso
 
