@@ -1,4 +1,41 @@
-"""Modello e strumenti numerici per il progetto sui gas serra.
+"""Model and numerical tools for the atmospheric CO2 project."""
 
-L’implementazione verrà aggiunta dopo la verifica delle equazioni e dei parametri.
-"""
+from .model import (
+    DEFAULT_PARAMETERS,
+    EMISSION_COMPONENTS,
+    INITIAL_STATE,
+    STATE_NAMES,
+    T_SPAN,
+    ModelDomainError,
+    Parameters,
+    emissions,
+    initial_state,
+    rhs,
+    shallow_equilibrium,
+)
+from .solvers import (
+    IntegrationResult,
+    MaximumResult,
+    find_global_maximum,
+    integrate_adaptive_rk4,
+    integrate_scipy,
+)
+
+__all__ = [
+    "DEFAULT_PARAMETERS",
+    "EMISSION_COMPONENTS",
+    "INITIAL_STATE",
+    "STATE_NAMES",
+    "T_SPAN",
+    "IntegrationResult",
+    "MaximumResult",
+    "ModelDomainError",
+    "Parameters",
+    "emissions",
+    "find_global_maximum",
+    "initial_state",
+    "integrate_adaptive_rk4",
+    "integrate_scipy",
+    "rhs",
+    "shallow_equilibrium",
+]
