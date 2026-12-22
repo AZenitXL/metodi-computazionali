@@ -67,9 +67,9 @@ def equilibrium(current):
     return np.array([v, w_inf(v)])
 
 
-def jacobian_at_rest(current, b):
+def jacobian_at_rest(current, b, *, state=None):
     """Jacobiano analitico all'equilibrio. Il termine con tau' si annulla."""
-    v, w = equilibrium(current)
+    v, w = equilibrium(current) if state is None else state
     m = m_inf(v)
     dm = 2 * m * (1 - m) / V2
     dw = 2 * w * (1 - w) / V4
@@ -79,3 +79,14 @@ def jacobian_at_rest(current, b):
          -G_K * (v - V_K) / C],
         [rate * dw, -rate],
     ])
+
+
+def equilibrium_slope_bound(n=20400):
+    """Limite inferiore per la derivata della corrente di equilibrio su [V_K,V_CA]."""
+    v, step = np.linspace(V_K, V_CA, n+1, retstep=True)
+    m, w = m_inf(v), w_inf(v)
+    slope = (G_L + G_CA*(m + 2*m*(1-m)*(v-V_CA)/V2)
+             + G_K*(w + 2*w*(1-w)*(v-V_K)/V4))
+    # Per ciascuna sigmoide |u'| <= 1/(2a), |u''| <= 1/a².
+    curvature = sum(g*(1/a + (V_CA-V_K)/a**2) for g, a in ((G_CA, V2), (G_K, V4)))
+    return slope.min() - curvature*step/2

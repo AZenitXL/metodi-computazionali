@@ -21,10 +21,12 @@ def rk4(y, h, current, b):
 
 
 def steps(duration, h):
-    if h <= 0 or duration <= 0 or not np.isclose(duration / h, round(duration / h),
-                                                 rtol=0, atol=1e-8):
+    if not (0 < h <= duration < np.inf):
+        raise ValueError("Durata e passo finiti e positivi, con passo <= durata")
+    ratio = duration / h
+    if not np.isfinite(ratio) or not np.isclose(ratio, round(ratio), rtol=0, atol=1e-8):
         raise ValueError("Il passo deve dividere la durata del tratto")
-    return round(duration / h)
+    return round(ratio)
 
 
 def check_state(y):
@@ -37,9 +39,10 @@ def fixed(y0, current, b, duration, h, step=rk4):
     n = steps(duration, h)
     y = np.empty((n + 1, *np.shape(y0)))
     y[0] = y0
+    check_state(y[0])
     for i in range(n):
         y[i + 1] = step(y[i], h, current, b)
-    check_state(y.swapaxes(0, 1))
+        check_state(y[i + 1])
     return np.linspace(0, duration, n + 1), y
 
 
@@ -91,7 +94,9 @@ def envelope(voltage):
     """Minimi e massimi per colonna, con vertice parabolico su tre nodi.
 
     Per ogni estremo interno si usa il vertice del polinomio interpolante
-    solo se è compreso fra i nodi adiacenti. Restano candidati anche i bordi.
+    sui nodi equispaziati. Il cambio di segno delle differenze, con almeno
+    una stretta, implica d2 != 0 e |c-a| <= |d2|. Il vertice dista al più
+    mezzo passo dal nodo centrale. Restano candidati anche i bordi.
     """
     left, mid, right = voltage[:-2], voltage[1:-1], voltage[2:]
     turns = ((mid >= left) & (mid > right)) | ((mid <= left) & (mid < right))
@@ -129,3 +134,37 @@ def scan(b, h, windows, currents=ml.CURRENTS):
         if i >= first:
             voltage[i - first] = y[0]
     return [envelope(voltage[a-first:z-first+1]) for a, z in bounds], (w_lo, w_hi)
+
+
+def sampled_peak(t, voltage):
+    """Massimo sui nodi con raffinamento parabolico se interno e isolato."""
+    i = int(np.argmax(voltage))
+    if 0 < i < len(t)-1:
+        a, m, c = voltage[i-1:i+2]
+        curvature = (a-m) + (c-m)
+        if curvature < 0:
+            offset = (a-c)/(2*curvature)
+            return t[i] + offset*(t[i+1]-t[i]), m - (c-a)**2/(8*curvature)
+    return t[i], voltage[i]
+
+
+def crossings(y0, end, max_step):
+    """Sezione V=0 in salita, sech a I=90. Esclude il punto di partenza."""
+    def section(t, y):
+        return y[0]
+
+    section.direction = 1
+    sol = solve_ivp(lambda t, y: ml.rhs(y, 90, 0), (0, end), y0,
+                    method="DOP853", events=section, max_step=max_step,
+                    rtol=1e-12, atol=1e-14)
+    if not sol.success:
+        raise RuntimeError(sol.message)
+    check_state(sol.y)
+    mask = sol.t_events[0] > 0
+    times = sol.t_events[0][mask]
+    if not times.size:
+        raise RuntimeError("Nessun ritorno alla sezione")
+    w = sol.y_events[0][mask, 1]
+    if np.any(ml.rhs((np.zeros_like(w), w), 90, 0)[0] <= 0):
+        raise ArithmeticError("Attraversamento non trasversale")
+    return times, w

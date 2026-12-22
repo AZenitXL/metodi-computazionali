@@ -2,6 +2,7 @@
 
 import math
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -19,12 +20,12 @@ class ModelTests(unittest.TestCase):
             for b in (0, 1):
                 expected = [(current + calcium + potassium - 2*(v+60))/20,
                             (gate-w) * (b + math.cosh((v-2)/60))/25]
-                np.testing.assert_allclose(ml.rhs((v, w), current, b), expected, atol=1e-14)
+                np.testing.assert_allclose(ml.rhs((v, w), current, b), expected, atol=1e-14, rtol=0)
         self.assertEqual(ml.tau_w(2, ml.KINETICS["testo"]), 0.5)
         self.assertEqual(ml.tau_w(2, ml.KINETICS["sech"]), 1.0)
 
     def test_nullclines_and_domain(self):
-        np.testing.assert_allclose(ml.equilibrium(0), [-60.8553822, .014915025], atol=1e-7)
+        np.testing.assert_allclose(ml.equilibrium(0), [-60.8553822, .014915025], atol=1e-7, rtol=0)
         with self.assertRaises(ValueError):
             ml.v_nullcline(ml.V_K)
         self.assertGreater(ml.drive(ml.V_K, 0), 0)
@@ -42,7 +43,7 @@ class ModelTests(unittest.TestCase):
                     (ml.rhs(y+d, current, b) - ml.rhs(y-d, current, b)) / 2e-5
                     for d in 1e-5 * np.eye(2)
                 ])
-                np.testing.assert_allclose(ml.jacobian_at_rest(current, b), approx, atol=1e-8)
+                np.testing.assert_allclose(ml.jacobian_at_rest(current, b), approx, atol=1e-8, rtol=0)
 
     def test_physical_interval(self):
         v = np.linspace(-84, 120, 500)
@@ -61,6 +62,11 @@ class NumericalTests(unittest.TestCase):
         np.testing.assert_allclose(fs.envelope(v), [[0, 5], [2-2.7**2, 2], [1, 1]])
         with self.assertRaises(ValueError):
             fs.steps(5, 0.3)
+
+    def test_invalid_steps(self):
+        for h in (1e9, np.inf, np.nan, 0, -1):
+            with self.subTest(h=h), self.assertRaises(ValueError):
+                fs.steps(1, h)
 
     def test_nearby_initial_states_and_step_refinement(self):
         for b, expected in [(1, [-13.282502, -13.086541]), (0, [-5.725305, 24.515850])]:
@@ -86,6 +92,65 @@ class NumericalTests(unittest.TestCase):
                 ex = fs.extrema(sol, 400, 800)
                 np.testing.assert_allclose(bounds[i], [ex["V_min"], ex["V_max"]],
                                            atol=1e-4, rtol=0)
+
+    def test_plot_without_oscillations_or_crossings(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from gas_serra import fibre_plots as plots
+
+        def flat(t):
+            return np.full_like(t, -60), np.full_like(t, .015)
+
+        models = ml.KINETICS.keys()
+        rows = [dict(modello=name, I=i, V_min=-60, V_max=-60, V_eq=-60,
+                     V_min_2800=-60, V_max_2800=-60) for name in models for i in (0, 1)]
+        errors = [dict(modello=name, metodo=m, h=h, errore_V=h**2)
+                  for name in models for m in ("RK2", "RK4") for h in (.5, 1)]
+        curves = {name: [SimpleNamespace(sol=flat)] * 4 for name in models}
+        with patch.object(plots, "save", side_effect=lambda fig, path: plots.plt.close(fig)) as save:
+            plots.currents(Path("."), rows)
+            plots.trajectories(Path("."), curves, errors)
+            self.assertEqual(save.call_count, 3)
+
+    def test_unique_equilibrium(self):
+        self.assertGreater(ml.equilibrium_slope_bound(), 1.47)
+        roots = [ml.equilibrium(i)[0] for i in ml.CURRENTS]
+        self.assertTrue(np.all(np.diff(roots) > 0))
+
+    def test_peak_interpolation(self):
+        t = np.arange(6.)
+        np.testing.assert_allclose(fs.sampled_peak(t, 3-(t-2.2)**2), (2.2, 3))
+        self.assertEqual(fs.sampled_peak(t, -t), (0, 0))
+
+    def test_poincare(self):
+        from gas_serra import fibre
+        returns, slopes = fibre.poincare()
+        for h in (.5, .25):
+            rows = [r for r in returns if r["h_max"] == h]
+            self.assertEqual(len(rows), 11)
+            self.assertAlmostEqual(rows[-1]["periodo"], 102.72716533, places=6)
+            self.assertAlmostEqual(rows[-1]["w"], .18535154, places=7)
+            self.assertLess(abs(rows[-1]["delta_w"]), 1e-10)
+            for r in rows:
+                self.assertGreater(ml.rhs((0., r["w"]), 90, 0)[0], 0)
+        for r in slopes:
+            self.assertAlmostEqual(r["derivata"], .00015594, delta=1e-7)
+            self.assertLess(r["P_meno"], r["w_star"])
+            self.assertGreater(r["P_piu"], r["w_star"])
+        with self.assertRaises(RuntimeError):
+            fs.crossings((0., .18535), 1., .5)
+
+    def test_phase_response(self):
+        from gas_serra import fibre
+        single = fs.stimulate(0, ml.SINGLE)[-1]
+        rows = fibre.second_pulse(single, [465, 470, 475, 480, 485])
+        for r in rows:
+            t = r["t2"]
+            stim = fs.reference(single.sol(t), 120, 0, t, t+5)
+            after = fs.reference(stim.y[:, -1], 90, 0, t+5, t+605)
+            peak = fs.extrema(after, t+305)["V_max"]
+            self.assertAlmostEqual(r["massimo_tardivo"], peak, delta=1e-4)
+            self.assertEqual(peak < 0, 470 <= t <= 480)
 
     def test_double_pulse_and_control(self):
         self.assertEqual(ml.DOUBLE, ((0, 100, 0), (100, 105, 30), (105, 470, 0),

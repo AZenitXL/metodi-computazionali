@@ -25,11 +25,17 @@ def initial_conditions():
             for h in (1, 0.5, 0.25, 0.125, 0.0625):
                 t, y = fs.fixed(y0, 0, b, 150, h, step)
                 err = np.abs(y[::round(1/h)] - ref).max(axis=0)
+                dense = np.stack([sol.sol(t)[0] for sol in sols], axis=1)
+                all_nodes = np.max(abs(y[:, 0] - dense), axis=0)
                 for j, v in enumerate(ml.V_START):
+                    tp, vp = fs.sampled_peak(t, y[:, 0, j])
+                    ex = fs.extrema(sols[j])
                     order = "" if previous is None else np.log2(previous[0, j] / err[0, j])
                     errors.append(dict(modello=name, V0=v, metodo=method, h=h,
                                        passi=len(t)-1, nfev_per_traiettoria=stages*(len(t)-1),
-                                       errore_V=err[0, j], errore_w=err[1, j], ordine_V=order))
+                                       errore_V=err[0, j], errore_w=err[1, j], ordine_V=order,
+                                       errore_V_nodi=all_nodes[j], delta_picco=vp-ex["V_max"],
+                                       delta_t_picco=tp-ex["t_max"]))
                 previous = err
     return curves, peaks, errors
 
@@ -43,7 +49,7 @@ def current_scan():
         (long, tail), _ = fs.scan(b, 0.1, [(2800, 3200), (3000, 3200)])
         for i, current in enumerate(ml.CURRENTS):
             v, w = ml.equilibrium(current)
-            alpha = np.max(np.linalg.eigvals(ml.jacobian_at_rest(current, b)).real)
+            alpha = np.max(np.linalg.eigvals(ml.jacobian_at_rest(current, b, state=(v, w))).real)
             rows.append(dict(modello=name, I=current, V_eq=v, w_eq=w, max_Re_lambda=alpha,
                              V_min=base[i, 0], V_max=base[i, 1],
                              V_min_600=late[i, 0], V_max_600=late[i, 1],
@@ -96,6 +102,42 @@ def stimuli():
     return curves, summary
 
 
+def second_pulse(single, starts=np.arange(420, 531, 5)):
+    """Sech. Stato dal controllo a impulso singolo, tempi locali da fine impulso."""
+    starts = np.asarray(starts)
+    if starts.ndim != 1 or not np.all((starts >= single.t[0]) & (starts <= single.t[-1])):
+        raise ValueError("Tempi esterni al tratto a corrente di base")
+    initial = single.sol(starts)
+    peaks = []
+    for h in (.1, .05):
+        _, pulse = fs.fixed(initial, 120, 0, 5, h)
+        t, after = fs.fixed(pulse[-1], 90, 0, 600, h)
+        peaks.append(fs.envelope(after[t >= 300, 0])[:, 1])
+    return [dict(t2=t2, V_prima=v, w_prima=w, massimo_tardivo=fine,
+                 scarto_passo=abs(fine-coarse))
+            for t2, (v, w), fine, coarse in zip(starts, initial.T, peaks[1], peaks[0])]
+
+
+def poincare():
+    """Ritorni della riga 5 e differenze centrate sulla sezione in salita."""
+    returns, slopes = [], []
+    for h in (.5, .25):
+        t, w = fs.crossings((-10., ml.W_START), 1100, h)
+        if len(t) < 5:
+            raise ArithmeticError("Troppi pochi attraversamenti")
+        for i in range(len(t)):
+            returns.append(dict(h_max=h, n=i+1, t=t[i], w=w[i],
+                                periodo=t[i]-t[i-1] if i else "",
+                                delta_w=w[i]-w[i-1] if i else ""))
+        center = w[-1]
+        for eps in (1e-3, 1e-4, 1e-5, 1e-6):
+            low, high = [fs.crossings((0., center+d), 140, h)[1][0]
+                         for d in (-eps, eps)]
+            slopes.append(dict(h_max=h, epsilon=eps, w_star=center, P_meno=low,
+                               P_piu=high, derivata=(high-low)/(2*eps)))
+    return returns, slopes
+
+
 def save_table(path, rows):
     with Path(path).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
@@ -112,11 +154,14 @@ def run(output="results"):
     curves, peaks, errors = initial_conditions()
     rows, checks = current_scan()
     pulses, summary = stimuli()
-    tables = dict(estremi=peaks, convergenza=errors, correnti=rows,
+    timing = second_pulse(pulses["sech", "uno"][-1])
+    branch = fs.reference((-10, ml.W_START), 90, 0, 0, 800)
+    returns, slopes = poincare()
+    tables = dict(ritorni=returns, poincare=slopes, fase=timing, estremi=peaks, convergenza=errors, correnti=rows,
                   verifiche=checks, impulsi=summary)
     for label, data in tables.items():
         save_table(path / f"fibre_{label}.csv", data)
-    fibre_plots.draw(path, curves, errors, rows, pulses)
+    fibre_plots.draw(path, curves, errors, rows, pulses, branch, timing)
     return tables
 
 

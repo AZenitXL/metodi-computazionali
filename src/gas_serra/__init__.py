@@ -1,4 +1,4 @@
-"""Model and numerical tools for the atmospheric CO2 project."""
+"""Modelli numerici per la CO₂ atmosferica e le fibre muscolari."""
 
 from .model import (
     DEFAULT_PARAMETERS,

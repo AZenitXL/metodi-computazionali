@@ -1,8 +1,4 @@
-"""Model from Širca and Horvat, *Computational Methods in Physics*, §8.13.3.
-
-The source does not assign physical units to the numerical model variables or
-parameters. Time is given in years in the problem statement and figure.
-"""
+"""Modello di Širca e Horvat, §8.13.3. Tempo in anni, altre unità non specificate."""
 
 from __future__ import annotations
 
@@ -15,7 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 
 @dataclass(frozen=True)
 class Parameters:
-    """Numerical constants printed in §8.13.3, p. 527."""
+    """Costanti numeriche del §8.13.3, pagina 527."""
 
     d: float = 8.64
     mu1: float = 4.95e2
@@ -32,6 +28,7 @@ class Parameters:
 DEFAULT_PARAMETERS = Parameters()
 STATE_NAMES = ("p", "sigma_s", "sigma_d", "alpha_s", "alpha_d")
 INITIAL_STATE = np.array([1.00, 2.01, 2.23, 2.20, 2.26], dtype=float)
+INITIAL_STATE.setflags(write=False)
 T_SPAN = (1000.0, 5000.0)
 EMISSION_COMPONENTS = (
     (2.0, 1988.0, 21.0),
@@ -41,20 +38,17 @@ EMISSION_COMPONENTS = (
 
 
 class ModelDomainError(ValueError):
-    """Raised when the printed shallow-ocean equilibrium is not defined."""
+    """Equilibrio superficiale fuori dal dominio del modello."""
 
 
 def initial_state() -> NDArray[np.float64]:
-    """Return a fresh copy of the initial state at t=1000."""
+    """Copia indipendente dello stato iniziale a t=1000."""
 
     return INITIAL_STATE.copy()
 
 
 def emissions(t: ArrayLike) -> float | NDArray[np.float64]:
-    r"""Evaluate the Gaussian emission function from §8.13.3, p. 528.
-
-    .. math:: f(t)=\sum_{i=1}^{3} c_i\exp[-(t-t_i)^2/s_i^2].
-    """
+    """Somma delle tre gaussiane emissive del §8.13.3, pagina 528."""
 
     times = np.asarray(t, dtype=float)
     result = np.zeros_like(times, dtype=float)
@@ -70,25 +64,36 @@ def shallow_equilibrium(
     alpha_s: float,
     parameters: Parameters = DEFAULT_PARAMETERS,
 ) -> tuple[float, float, float]:
-    """Return ``(h_s, c_s, p_s)`` using the branch printed on p. 527.
+    """Restituisce (h_s, c_s, p_s) per il ramo con segno meno di pagina 527.
 
-    The radical requires a nonnegative discriminant and ``p_s`` requires
-    ``c_s != 0``. No clipping or alternate root branch is applied.
+    Il dominio fisico considerato richiede 0 < k3 <= 1 e c_s diverso da zero.
+    Le forme razionalizzate preservano il ramo senza troncare il radicando.
     """
 
     sigma_s = float(sigma_s)
     alpha_s = float(alpha_s)
-    discriminant = sigma_s**2 - parameters.k3 * alpha_s * (
-        2.0 * sigma_s - alpha_s
-    )
+    k = parameters.k3
+    if not 0 < k <= 1:
+        raise ModelDomainError("Expected 0 < k3 <= 1 for the physical model.")
+    # Somma di quadrati, equivalente alla forma del testo.
+    discriminant = (1 - k) * sigma_s**2 + k * (sigma_s - alpha_s)**2
     if not math.isfinite(discriminant) or discriminant < 0.0:
         raise ModelDomainError(
             "The shallow-ocean equilibrium requires a finite, nonnegative "
             f"radicand; got {discriminant!r}."
         )
 
-    h_s = (sigma_s - math.sqrt(discriminant)) / parameters.k3
-    c_s = (alpha_s - h_s) / 2.0
+    root = math.sqrt(discriminant)
+    # Razionalizzare solo quando si sottraggono termini dello stesso segno.
+    if sigma_s > 0:
+        h_s = alpha_s * (2 * sigma_s - alpha_s) / (sigma_s + root)
+    else:
+        h_s = (sigma_s - root) / k
+    gap = sigma_s - k * alpha_s
+    if gap > 0:
+        c_s = (1 - k) * alpha_s**2 / (2 * (root + gap))
+    else:
+        c_s = (root - gap) / (2 * k)
     if not math.isfinite(c_s) or c_s == 0.0:
         raise ModelDomainError(
             "The shallow-ocean equilibrium requires finite c_s != 0; "
@@ -107,11 +112,7 @@ def rhs(
     state: ArrayLike,
     parameters: Parameters = DEFAULT_PARAMETERS,
 ) -> NDArray[np.float64]:
-    """Evaluate the five ODEs in §8.13.3, p. 527.
-
-    State order: ``(p, sigma_s, sigma_d, alpha_s, alpha_d)``. The three
-    shallow-ocean quantities are algebraic equilibrium variables.
-    """
+    """Cinque derivate del §8.13.3 in ordine p, sigma_s, sigma_d, alpha_s, alpha_d."""
 
     values = np.asarray(state, dtype=float)
     if values.shape != (5,):

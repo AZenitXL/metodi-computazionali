@@ -44,11 +44,21 @@ def trajectories(path, curves, errors):
             ax.plot(t, v, color=color)
             phase.plot(v, w, color=color)
             # La freccia individua il verso lungo il ramo di ritorno.
-            j = np.flatnonzero((v[:-1] > -41) & (v[1:] <= -41))[0]
-            phase.annotate("", xy=(v[j+4], w[j+4]), xytext=(v[j-4], w[j-4]),
-                           arrowprops=dict(arrowstyle="-|>", color=color, mutation_scale=14))
+            crossings = np.flatnonzero((v[:-1] > -41) & (v[1:] <= -41))
+            if crossings.size:
+                j = crossings[0]
+                left, right = max(0, j-4), min(len(v)-1, j+4)
+                phase.annotate("", xy=(v[right], w[right]), xytext=(v[left], w[left]),
+                               arrowprops=dict(arrowstyle="-|>", color=color, mutation_scale=14))
             phase.plot(v[0], w[0], "o", ms=5, mfc="white", mec=color, zorder=5)
             gate.plot(t, w, color=color)
+        zoom = ax.inset_axes([.57, .54, .38, .32])
+        early = np.linspace(0, .35, 101)
+        for sol, color in zip(curves[name][1:3], COLORS[1:3]):
+            zoom.plot(early, sol.sol(early)[0], color=color, lw=1.5)
+        zoom.tick_params(labelsize=8)
+        zoom.set_title("Avvio  ·  t (ms), V (mV)", fontsize=8, pad=3)
+        zoom.set_xlim(0, .35)
         ax.axhline(eq[0], ls=":", lw=1.2, color="#687e88")
         ax.text(117, eq[0] + 3, f"{eq[0]:.2f}", ha="right", fontsize=9)
         ax.set(xlim=(0, 120), ylim=(-80, 40), xlabel="t  (ms)", ylabel="V  (mV)")
@@ -95,7 +105,14 @@ def currents(path, rows):
         ax.set_title(LABEL[name] + "  ·  400–800 ms", loc="left")
         ax.legend(loc="lower right", fontsize=9, markerscale=2)
         # Ingrandimento dei transitori immediatamente dopo il regime oscillante.
-        edge = current[late_hi - late_lo > 1][-1] + 1
+        oscillating = current[late_hi - late_lo > 1]
+        if not oscillating.size or oscillating[-1] == current[-1]:
+            zoom.set_axis_off()
+            zoom.text(0.5, 0.5, "Margine superiore non osservato",
+                      ha="center", transform=zoom.transAxes)
+            ax.set_xlabel("I  (µA/cm²)")
+            continue
+        edge = oscillating[-1] + 1
         mask = (current >= edge) & (current <= edge+4)
         zoom.vlines(current[mask], lo[mask], hi[mask], colors=TEAL, lw=3, label="400–800 ms")
         zoom.scatter(current[mask], lo[mask], color=TEAL, s=22)
@@ -138,8 +155,42 @@ def stimulation(path, pulses):
     save(fig, path / "fibre_impulsi.png")
 
 
-def draw(path, curves, errors, rows, pulses):
+def draw(path, curves, errors, rows, pulses, branch, timing):
     with plt.rc_context(STYLE):
         trajectories(path, curves, errors)
         currents(path, rows)
         stimulation(path, pulses)
+        regimes(path, branch, pulses["sech", "zero"][0], timing)
+
+
+def regimes(path, branch, rest, timing):
+    fig, (phase, trace) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+    fig.suptitle("Variante sech  •  I = 90 µA/cm² senza stimoli", weight="bold")
+    t = np.linspace(0, 800, 8001)
+    for sol, color, label in ((branch, BLUE, "Stato della riga 5"),
+                              (rest, GOLD, "Stato della riga 6")):
+        v, w = sol.sol(t)
+        phase.plot(v, w, color=color)
+        phase.plot(v[0], w[0], "o", mec=color, mfc="white")
+        trace.plot(t, v, color=color, label=label)
+    phase.plot([0, 0], [.01, .235], "--", color=TEAL, lw=1.3, label="Sezione V = 0")
+    phase.plot(*ml.equilibrium(90), "o", color=INK, label="Equilibrio")
+    phase.set(xlabel="V (mV)", ylabel="w", title="Piano di fase")
+    phase.legend(loc="upper right", fontsize=8)
+    trace.set(xlabel="t (ms)", ylabel="V (mV)", title="Dipendenza dallo stato iniziale")
+    trace.legend(loc="upper right", ncols=2, fontsize=9)
+    trace.set_ylim(-56, 49)
+    save(fig, path / "fibre_bistabilita.png")
+
+    fig, ax = plt.subplots(figsize=(9, 3.4), layout="constrained")
+    ax.axhline(0, color=INK, lw=1)
+    for row in timing:
+        x, y = row["t2"], row["massimo_tardivo"]
+        ax.vlines(x, 0, y, color=TEAL if y > 0 else BLUE)
+        ax.plot(x, y, "o", ms=5, color=TEAL if y > 0 else BLUE)
+    ax.axvline(470, ls="--", color=RED, label="Tempo assegnato")
+    ax.set(xlabel="Inizio del secondo impulso (ms)", ylabel="Massimo di V (mV)",
+           title="Sech  •  Risposta tra 300 e 600 ms dopo la fine del secondo impulso",
+           ylim=(-34, 43))
+    ax.legend(loc="lower right")
+    save(fig, path / "fibre_fase.png")

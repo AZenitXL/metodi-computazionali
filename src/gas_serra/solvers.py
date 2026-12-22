@@ -1,4 +1,4 @@
-"""Numerical integrators and whole-interval extrema for the CO2 model."""
+"""Integrazione e ricerca del massimo atmosferico nel modello della CO₂."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ DenseOutput = Callable[[float | ArrayLike], NDArray[np.float64]]
 
 @dataclass
 class IntegrationResult:
-    """Common result structure for SciPy and the adaptive RK4 solver."""
+    """Soluzione comune a SciPy e RK4 con interpolante e contatori del lavoro."""
 
     method: str
     t: NDArray[np.float64]
@@ -35,6 +35,10 @@ class IntegrationResult:
     njev: int = 0
     nlu: int = 0
     message: str = "success"
+    parameters: Parameters = DEFAULT_PARAMETERS
+    p_spline: CubicHermiteSpline | None = None
+
+    rhs_calls: int = 0
 
     @property
     def accepted_steps(self) -> int:
@@ -43,7 +47,7 @@ class IntegrationResult:
 
 @dataclass(frozen=True)
 class MaximumResult:
-    """Maximum found by checking endpoints and refined stationary points."""
+    """Massimo tra estremi temporali e punti stazionari individuati."""
 
     t: float
     p: float
@@ -62,10 +66,17 @@ def integrate_scipy(
     atol: float = 1e-10,
     max_step: float = np.inf,
 ) -> IntegrationResult:
-    """Integrate with a ``solve_ivp`` method such as ``DOP853`` or ``Radau``."""
+    """Integra con solve_ivp e conserva la soluzione densa."""
+
+    calls = 0
+
+    def counted_rhs(t, y):
+        nonlocal calls
+        calls += 1
+        return rhs(t, y, parameters)
 
     result = solve_ivp(
-        lambda t, y: rhs(t, y, parameters),
+        counted_rhs,
         t_span,
         np.asarray(y0, dtype=float),
         method=method,
@@ -81,7 +92,9 @@ def integrate_scipy(
         t=np.asarray(result.t, dtype=float),
         y=np.asarray(result.y, dtype=float),
         dense=result.sol,
+        parameters=parameters,
         nfev=int(result.nfev),
+        rhs_calls=calls,
         njev=int(getattr(result, "njev", 0)),
         nlu=int(getattr(result, "nlu", 0)),
         message=str(result.message),
@@ -93,10 +106,12 @@ def _rk4_step(
     t: float,
     y: NDArray[np.float64],
     h: float,
+    k1: NDArray[np.float64] | None = None,
 ) -> NDArray[np.float64]:
-    """One classical, fourth-order Runge–Kutta step."""
+    """Passo RK4 classico con riuso facoltativo della prima derivata."""
 
-    k1 = fun(t, y)
+    if k1 is None:
+        k1 = fun(t, y)
     k2 = fun(t + h / 2.0, y + h * k1 / 2.0)
     k3 = fun(t + h / 2.0, y + h * k2 / 2.0)
     k4 = fun(t + h, y + h * k3)
@@ -111,24 +126,24 @@ def integrate_adaptive_rk4(
     rtol: float = 1e-8,
     atol: float = 1e-10,
     first_step: float = 1.0,
-    max_step: float = 10.0,
+    max_step: float = 1.0,
     min_step: float = 1e-10,
     max_attempts: int = 2_000_000,
 ) -> IntegrationResult:
-    """Classical RK4 with step-doubling error control.
+    """RK4 adattivo con confronto fra passo intero e due semipassi.
 
-    The two-half-step result is accepted when the RMS scaled estimate
-    ``(y_two_half - y_full) / 15`` is at most one. Accepted points are joined
-    with cubic Hermite interpolation for dense evaluation. This is an
-    implementation choice intended to match the book's adaptive-RK4 figure;
-    it is not asserted to be the authors' exact code.
+    Si accettano i due semipassi se la norma RMS scalata della differenza
+    divisa per 15 non supera uno. Interpolazione cubica di Hermite. Il limite
+    di un anno è calibrato sul modello assegnato. Passi maggiori possono
+    rendere instabili anche i semipassi, come mostrato nel notebook.
     """
 
     t0, tf = map(float, t_span)
-    if not tf > t0:
+    if not np.isfinite([t0, tf]).all() or not tf > t0:
         raise ValueError("t_span must have an increasing end time.")
-    if rtol <= 0.0 or atol <= 0.0 or first_step <= 0.0 or max_step <= 0.0:
-        raise ValueError("rtol, atol, first_step, and max_step must be positive.")
+    controls = (rtol, atol, first_step, max_step, min_step)
+    if not all(0 < x < np.inf for x in controls) or min_step > max_step or max_attempts < 1:
+        raise ValueError("Invalid RK4 tolerances, step limits or attempt budget.")
 
     y = np.asarray(y0, dtype=float).copy()
     if y.shape != (5,):
@@ -150,14 +165,14 @@ def integrate_adaptive_rk4(
         if t >= tf:
             break
         h = min(h, max_step, tf - t)
-        if h < min_step:
+        if h < min_step or t + h == t:
             raise RuntimeError(
                 f"Adaptive RK4 step fell below min_step={min_step:g} at t={t:g}."
             )
 
         try:
-            full = _rk4_step(counted_rhs, t, y, h)
-            half = _rk4_step(counted_rhs, t, y, h / 2.0)
+            full = _rk4_step(counted_rhs, t, y, h, derivatives[-1])
+            half = _rk4_step(counted_rhs, t, y, h / 2.0, derivatives[-1])
             two_half = _rk4_step(counted_rhs, t + h / 2.0, half, h / 2.0)
             error = (two_half - full) / 15.0
             scale = atol + rtol * np.maximum(np.abs(y), np.abs(two_half))
@@ -171,6 +186,8 @@ def integrate_adaptive_rk4(
             ts.append(t)
             ys.append(y.copy())
             derivatives.append(counted_rhs(t, y))
+            if t >= tf:
+                break
 
         if error_norm == 0.0:
             factor = 5.0
@@ -205,7 +222,11 @@ def integrate_adaptive_rk4(
         t=t_values,
         y=y_values.T,
         dense=dense,
+        parameters=parameters,
+        p_spline=CubicHermiteSpline(t_values, y_values[:, 0], derivative_values[:, 0],
+                                   extrapolate=False),
         nfev=evaluations,
+        rhs_calls=evaluations,
         message="Integration completed successfully.",
     )
 
@@ -213,20 +234,24 @@ def integrate_adaptive_rk4(
 def find_global_maximum(
     solution: IntegrationResult,
     *,
-    parameters: Parameters = DEFAULT_PARAMETERS,
-    t_span: tuple[float, float] = T_SPAN,
+    parameters: Parameters | None = None,
+    t_span: tuple[float, float] | None = None,
     scan_step: float = 0.25,
 ) -> MaximumResult:
-    """Search the whole interval for the global maximum of atmospheric ``p``.
+    """Stima il massimo di p su un intervallo contenuto nella soluzione.
 
-    Endpoints are always checked. All sign-changing roots of ``dp/dt`` on a
-    uniform bracketing grid are refined with Brent's method, then compared.
-    Repeating the search with successively smaller ``scan_step`` values gives
-    a practical check that no stationary point was missed.
+    Confronta gli estremi con gli zeri della RHS individuati sulla griglia
+    e raffinati con Brent. Cambi multipli di segno nello stesso intervallo
+    possono sfuggire. Per il massimo della cubica usare diagnostics.spline_peak.
     """
 
-    t0, tf = map(float, t_span)
-    if scan_step <= 0.0:
+    start, end = solution.t[[0, -1]]
+    t0, tf = (start, end) if t_span is None else map(float, t_span)
+    if not start <= t0 < tf <= end:
+        raise ValueError("Search interval outside the integrated trajectory.")
+    if parameters is None:
+        parameters = solution.parameters
+    if not 0 < scan_step < np.inf:
         raise ValueError("scan_step must be positive.")
     intervals = int(np.ceil((tf - t0) / scan_step))
     grid = np.linspace(t0, tf, intervals + 1)
@@ -241,7 +266,7 @@ def find_global_maximum(
         f_left, f_right = derivative_values[index], derivative_values[index + 1]
         if f_left == 0.0:
             roots.append(float(left))
-        if f_left * f_right < 0.0:
+        if f_left < 0 < f_right or f_right < 0 < f_left:
             roots.append(float(brentq(p_derivative, left, right, xtol=1e-10)))
     if derivative_values[-1] == 0.0:
         roots.append(float(tf))
