@@ -1,6 +1,8 @@
 # Metodi Computazionali — CO₂ atmosferica e fibre muscolari
 
 [Presentazione CO₂ · 15 slide](presentazione/CO2-e-combustibili-fossili.pdf) · [Scaletta da 10 minuti](presentazione/Scaletta.md)
+[Presentazione fibre muscolari · 20 slide](presentazione/Eccitazione-fibre-muscolari.pdf) · [Scaletta da 10 minuti](presentazione/Scaletta-fibre.md)
+
 
 - [Tema 1 · CO₂ atmosferica](notebooks/01_problema1_co2.ipynb)
 - [Tema 2 · Eccitazione delle fibre muscolari](notebooks/02_problema2_fibre.ipynb)
