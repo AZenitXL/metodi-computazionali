@@ -107,7 +107,7 @@ def reduced_check(reference, grid):
         source = sum(c*np.exp(-((t-u)/r)**2) for c, u, r in EMISSION_COMPONENTS)
         return [flux + source/q.mu1, (q.w*(d-s)-q.k1-q.mu2*flux)/q.vs]
 
-    sol = solve_ivp(reduced, span, [p0, s0], method="DOP853", dense_output=True,
+    sol = solve_ivp(reduced, span, [p0, s0], method="RK45", dense_output=True,
                     events=lambda t, y: reduced(t, y)[0], rtol=1e-13, atol=1e-15, max_step=.5)
     if not sol.success:
         raise RuntimeError(sol.message)
@@ -152,7 +152,7 @@ def benchmark(cases, fine, repeats=5):
     rows = []
     items = list(cases.items())
     for k in range(repeats+1):
-        for (method, tol), solve in items:
+        for (method, control), solve in items:
             start = perf_counter_ns()
             sol = solve()
             middle = perf_counter_ns()
@@ -162,7 +162,8 @@ def benchmark(cases, fine, repeats=5):
                 raise ArithmeticError("Soluzione densa non finita")
             del sol, values
             if k:
-                rows.append(dict(metodo=method, rtol=tol, prova=k,
+                rows.append(dict(metodo=method, rtol=None if method == "Eulero esplicito" else control,
+                                 h=control if method == "Eulero esplicito" else None, prova=k,
                                  integrazione_ms=(middle-start)/1e6,
                                  valutazione_ms=(end-middle)/1e6,
                                  totale_ms=(end-start)/1e6))

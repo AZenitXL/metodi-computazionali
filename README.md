@@ -59,7 +59,7 @@ La sezione richiede di integrare da `t=1000` a `t=5000`, riprodurre i profili di
 ### Struttura
 
 - `src/gas_serra/model.py`: parametri, condizioni iniziali, emissioni, equilibrio superficiale e cinque ODE.
-- `src/gas_serra/solvers.py`: RK4 adattivo con step doubling, interfaccia a `solve_ivp` e ricerca del massimo su tutto l’intervallo.
+- `src/gas_serra/solvers.py`: Eulero esplicito, RK4 adattivo con step doubling, interfaccia a `solve_ivp` e ricerca del massimo su tutto l’intervallo.
 - `src/gas_serra/diagnostics.py`: residui dei bilanci, soluzione delle alcalinità, modi locali del Jacobiano e massimo della cubica di Hermite.
 - `notebooks/01_problema1_co2.ipynb`: confronto degli integratori, controlli di convergenza/dominio, tabelle e figura.
 - `results/`: grafici e tabelle generati dal notebook.
@@ -68,7 +68,20 @@ Il ramo con segno meno nella formula di `h_s` segue la relazione stampata nel li
 
 ### Risultati e verifiche
 
-Radau fornisce la [figura 8.20](results/figura_8_20.png) e il riferimento per il [confronto degli integratori](results/confronto_integratori.csv). Il picco atmosferico vale circa 4,18887710 nell'anno 2314,05743. Il [raffinamento della ricerca](results/convergenza_massimo.csv) e DOP853 confermano le cifre riportate. Il [confronto fra stati](results/confronto_iniziale_finale.csv) e il [controllo del dominio](results/controllo_dominio.csv) completano l'analisi.
+Confrontiamo **Eulero esplicito, RK4 adattivo, RK45 e Radau**. Per Eulero fissiamo il passo a 0,5, 0,25 e 0,125 anni. Per gli altri tre metodi riduciamo la tolleranza relativa da 10⁻⁶ a 10⁻⁸ e poi a 10⁻¹⁰, con tolleranza assoluta cento volte più piccola. RK4 confronta un passo intero con due semipassi e limita il passo intero a un anno. RK45 ad alta precisione controlla il profilo e il picco di Radau anche nella versione a due equazioni.
+
+Nella [slide 11](presentazione/CO2-e-combustibili-fossili.pdf#page=11) riportiamo il massimo scarto assoluto su p nei 4.001 istanti annuali rispetto a Radau con tolleranze 10⁻¹³ e 10⁻¹⁵.
+
+| Metodo | Configurazione | Passi | Scarto massimo su p |
+| --- | --- | ---: | ---: |
+| RK4 adattivo | rtol = 10⁻⁸ | 4.003 | 1,33 × 10⁻⁷ |
+| RK45 | rtol = 10⁻⁸ | 1.599 | 5,05 × 10⁻⁸ |
+| Eulero esplicito | h = 0,25 anni | 16.000 | 1,93 × 10⁻³ |
+| Radau | rtol = 10⁻⁸ | 344 | 1,33 × 10⁻⁸ |
+
+Dimezzando il passo di Eulero si dimezza anche l’errore, come previsto per il primo ordine. Sulla griglia a intervalli di 0,05 anni nessuno dei tre passi di Eulero raggiunge la soglia di 10⁻⁷. Fra le configurazioni che la raggiungono, Radau ha il [tempo mediano](results/co2_tempi.csv) più breve in questa esecuzione.
+
+Radau fornisce la [figura 8.20](results/figura_8_20.png) e il riferimento per il [confronto degli integratori](results/confronto_integratori.csv). Il picco atmosferico vale circa 4,18887710 nell'anno 2314,05743. Il [raffinamento della ricerca](results/convergenza_massimo.csv) e RK45 ad alta precisione confermano le cifre riportate. Il [confronto fra stati](results/confronto_iniziale_finale.csv) e il [controllo del dominio](results/controllo_dominio.csv) completano l'analisi.
 
 - I [bilanci analitici](results/bilanci_co2.csv) riportano i massimi assoluti dei residui sulla griglia annuale. La sorgente del carbonio viene integrata con la funzione errore. Le alcalinità sono disponibili anche in forma chiusa.
 - Lo [studio della stabilità](results/stabilita_rk4.csv) confronta limiti di 1, 2 e 10 anni. Il passo predefinito massimo di un anno contiene l'amplificazione dei modi rapidi nel caso studiato. Il valore 10 serve a riprodurre il problema dello stimatore locale. Le colonne di amplificazione si riferiscono al modo più dissipativo nel passo contenente il peggior errore campionato. I tempi `t_Hermite` e `t_RHS` distinguono il massimo dell'interpolante dallo zero della derivata del modello.

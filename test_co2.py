@@ -124,6 +124,31 @@ class SolverTests(unittest.TestCase):
         for r in rows:
             self.assertAlmostEqual(r["totale_ms"], r["integrazione_ms"]+r["valutazione_ms"])
 
+    def test_euler_step_and_interpolation(self):
+        y = gs.initial_state()
+        sol = gs.integrate_euler(step=.25, t_span=(1000, 1000.375))
+        np.testing.assert_array_equal(sol.t, [1000, 1000.25, 1000.375])
+        self.assertEqual(sol.nfev, sol.rhs_calls)
+        self.assertEqual(sol.nfev, 2)
+        np.testing.assert_allclose(sol.y[:, 1], y + .25*gs.rhs(1000, y))
+        np.testing.assert_allclose(sol.dense(1000.125), .5*(y + sol.y[:, 1]))
+        np.testing.assert_array_equal(sol.dense(sol.t), sol.y)
+        with self.assertRaises(ValueError):
+            sol.dense(999)
+
+    def test_euler_first_order(self):
+        errors = []
+        for h in (.0625, .03125, .015625):
+            sol = gs.integrate_euler(t_span=(1000, 1002), step=h)
+            errors.append(abs(sol.y[0, -1] - self.ref.dense(1002)[0]))
+        np.testing.assert_allclose(-np.diff(np.log2(errors)), 1, atol=.05, rtol=0)
+
+    def test_euler_controls(self):
+        for kw in (dict(step=0), dict(step=-1), dict(step=np.nan), dict(step=np.inf),
+                   dict(t_span=(1, 1)), dict(y0=[1])):
+            with self.subTest(kw=kw), self.assertRaises(ValueError):
+                gs.integrate_euler(**kw)
+
     def test_order(self):
         errors = []
         for h in (.25, .125, .0625):

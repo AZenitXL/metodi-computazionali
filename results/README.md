@@ -4,6 +4,8 @@ Le tabelle riportano simulazioni. I valori completi sono nei CSV con separatore 
 
 ## Atmosfera e oceano
 
+Per **Eulero esplicito** la colonna `h` indica il passo in anni. Per **RK4 adattivo, RK45 e Radau** si usa `rtol`, con `atol = rtol/100`. I campi non applicabili restano vuoti. Il [grafico del costo](co2_costo.png) riporta lo scarto massimo annuale `max_abs_p`. La colonna `E_fitta` usa 80.001 istanti e include i valori interpolati. La [tabella delle prove](co2_tempi_prove.csv) contiene cinque misure per configurazione.
+
 [Notebook 1](../notebooks/01_problema1_co2.ipynb) · [Figura 8.20](figura_8_20.png)
 
 | Domanda | Tabella | Come leggerla |

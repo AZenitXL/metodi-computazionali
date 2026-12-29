@@ -18,6 +18,7 @@ from .solvers import (
     MaximumResult,
     find_global_maximum,
     integrate_adaptive_rk4,
+    integrate_euler,
     integrate_scipy,
 )
 
@@ -35,6 +36,7 @@ __all__ = [
     "find_global_maximum",
     "initial_state",
     "integrate_adaptive_rk4",
+    "integrate_euler",
     "integrate_scipy",
     "rhs",
     "shallow_equilibrium",

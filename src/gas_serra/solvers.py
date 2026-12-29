@@ -25,7 +25,7 @@ DenseOutput = Callable[[float | ArrayLike], NDArray[np.float64]]
 
 @dataclass
 class IntegrationResult:
-    """Soluzione comune a SciPy e RK4 con interpolante e contatori del lavoro."""
+    """Soluzione comune a SciPy, Eulero e RK4 con interpolante e contatori del lavoro."""
 
     method: str
     t: NDArray[np.float64]
@@ -99,6 +99,46 @@ def integrate_scipy(
         nlu=int(getattr(result, "nlu", 0)),
         message=str(result.message),
     )
+
+
+def integrate_euler(
+    *,
+    step: float = 0.25,
+    t_span: tuple[float, float] = T_SPAN,
+    y0: ArrayLike = INITIAL_STATE,
+    parameters: Parameters = DEFAULT_PARAMETERS,
+) -> IntegrationResult:
+    """Eulero esplicito a passo fisso, con ultimo passo eventualmente ridotto.
+
+    L'interpolazione lineare usa la stessa pendenza sinistra del passo.
+    Non si applica alcun controllo adattivo né correzione dello stato.
+    """
+    t0, tf = map(float, t_span)
+    if not np.isfinite([t0, tf, step]).all() or tf <= t0 or step <= 0 or t0 + step == t0:
+        raise ValueError("Occorrono tempi crescenti e un passo positivo rappresentabile.")
+    initial = np.asarray(y0, dtype=float)
+    if initial.shape != (5,) or not np.isfinite(initial).all():
+        raise ValueError("Lo stato iniziale richiede cinque componenti finite.")
+    n = int(np.ceil((tf - t0) / step))
+    nodes = t0 + step * np.arange(n)
+    t = np.append(nodes[nodes < tf], tf)
+    if np.any(np.diff(t) <= 0):
+        raise ValueError("Passo troppo piccolo per la precisione dei tempi.")
+    y = np.empty((5, t.size))
+    y[:, 0] = initial
+    for i, dt in enumerate(np.diff(t)):
+        y[:, i+1] = y[:, i] + dt * rhs(t[i], y[:, i], parameters)
+    if not np.isfinite(y[:, -1]).all():
+        raise ModelDomainError("Stato finale di Eulero non finito.")
+
+    def dense(times):
+        query = np.asarray(times, dtype=float)
+        if np.any((query < t0) | (query > tf)):
+            raise ValueError("Tempo esterno all'intervallo integrato.")
+        return np.array([np.interp(query, t, component) for component in y])
+
+    return IntegrationResult(method="Eulero esplicito", t=t, y=y, dense=dense,
+                             parameters=parameters, nfev=t.size-1, rhs_calls=t.size-1)
 
 
 def _rk4_step(
